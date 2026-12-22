@@ -31,11 +31,11 @@ def predict(grid, age, **x):
     return {h: float(sub.loc[age, f"risk_{h}m"]) for h in HORIZONS}
 
 
-FLIPS = [("high_grade", "Grade", "Low", "High"),
-         ("margin_positive", "Surgical margin", "Negative", "Positive"),
-         ("lvi", "Lymphovascular invasion", "No", "Yes"),
-         ("multifocal", "Multifocal tumour", "No", "Yes"),
-         ("cis", "Concomitant CIS", "No", "Yes")]
+FLIPS = [("high_grade", "low grade", "high grade"),
+         ("margin_positive", "negative margin", "positive margin"),
+         ("lvi", "no LVI", "LVI present"),
+         ("multifocal", "unifocal tumour", "multifocal tumour"),
+         ("cis", "no CIS", "CIS present")]
 DEV_AVG_24 = 18.3   # 2-yr cumulative incidence in the development cohort (Table 1)
 ZONES = [(0, 10, "Low", "#c6dbef"), (10, 20, "Intermediate", "#fdae6b"), (20, 100, "High", "#d94801")]
 
@@ -44,10 +44,10 @@ def what_if(grid, age, x):
     """24-mo risk change (percentage points) if each yes/no finding were the other way."""
     base = predict(grid, age, **x)[24]
     rows = []
-    for k, name, lo, hi in FLIPS:
+    for k, lo, hi in FLIPS:
         y = dict(x); y[k] = 1 - x[k]
         new = predict(grid, age, **y)[24]
-        rows.append({"finding": f"{name}: {hi if y[k] else lo}", "change": round(new - base, 1), "risk": round(new, 1)})
+        rows.append({"finding": f"If {hi if y[k] else lo}", "change": round(new - base, 1), "risk": round(new, 1)})
     return pd.DataFrame(rows).sort_values("change")
 
 
@@ -69,32 +69,32 @@ def meter_chart(r24):
     z = pd.DataFrame([{"start": a, "end": b, "zone": n, "color": c} for a, b, n, c in ZONES])
     xmax = 100 if r24 > 45 else 50
     z["end"] = z["end"].clip(upper=xmax)
-    x = alt.X("start:Q", title="Predicted 24-month risk (%)", scale=alt.Scale(domain=[0, xmax]))
+    x = alt.X("start:Q", title="Predicted 24-month risk (%)", scale=alt.Scale(domain=[0, xmax]), axis=alt.Axis(values=list(range(0, xmax + 1, 10))))
     bands = alt.Chart(z).mark_bar(height=34).encode(x=x, x2="end:Q",
         color=alt.Color("color:N", scale=None), tooltip=["zone:N"])
-    names = alt.Chart(z.assign(mid=(z.start + z.end) / 2)).mark_text(dy=-28, fontSize=12, color="#444444").encode(
+    names = alt.Chart(z.assign(mid=(z.start + z.end) / 2)).mark_text(dy=0, fontSize=12, color="#222222").encode(
         x="mid:Q", text="zone:N")
     pt = pd.DataFrame({"v": [r24], "lab": [f"This patient {r24:.1f}%"]})
     marker = alt.Chart(pt).mark_tick(color="black", thickness=4, size=50).encode(x="v:Q")
-    plab = alt.Chart(pt).mark_text(dy=34, fontSize=13, fontWeight="bold").encode(x="v:Q", text="lab:N")
+    plab = alt.Chart(pt).mark_text(dy=-34, fontSize=13, fontWeight="bold").encode(x="v:Q", text="lab:N")
     avg = pd.DataFrame({"v": [DEV_AVG_24], "lab": [f"Cohort average {DEV_AVG_24}%"]})
     amark = alt.Chart(avg).mark_tick(color="#555555", thickness=2, size=50, strokeDash=[4, 3]).encode(x="v:Q")
-    alab = alt.Chart(avg).mark_text(dy=-46, fontSize=11, color="#555555").encode(x="v:Q", text="lab:N")
-    return (bands + names + amark + alab + marker + plab).properties(height=120, title="Where this patient falls")
+    alab = alt.Chart(avg).mark_text(dy=32, fontSize=11, color="#555555").encode(x="v:Q", text="lab:N")
+    return (bands + names + amark + alab + marker + plab).properties(height=105, title="Where this patient falls")
 
 
 def whatif_chart(df):
     import altair as alt
     df = df.assign(direction=np.where(df.change >= 0, "Higher risk", "Lower risk"))
     bars = alt.Chart(df).mark_bar().encode(
-        y=alt.Y("finding:N", sort=list(df.finding), title=None),
+        y=alt.Y("finding:N", sort=list(df.finding), title=None, axis=alt.Axis(labelLimit=300, labelFontSize=13)),
         x=alt.X("change:Q", title="Change in 24-month risk (percentage points)",
-                scale=alt.Scale(domain=[min(df.change.min(), 0) - 6, max(df.change.max(), 0) + 6])),
+                scale=alt.Scale(domain=[min(df.change.min(), 0) - 6, max(df.change.max(), 0) + 6]), axis=alt.Axis(tickCount=8)),
         color=alt.Color("direction:N", scale=alt.Scale(domain=["Higher risk", "Lower risk"], range=["#d94801", "#3b6fb6"]), legend=None),
         tooltip=[alt.Tooltip("finding:N", title="If"), alt.Tooltip("change:Q", title="Change (pp)"), alt.Tooltip("risk:Q", title="New risk (%)")])
     text = alt.Chart(df).mark_text(dx=alt.ExprRef("datum.change >= 0 ? 18 : -18"), fontSize=12).encode(
         y=alt.Y("finding:N", sort=list(df.finding)), x="change:Q", text=alt.Text("change:Q", format="+.1f"))
-    return (bars + text).properties(height=200, title="If one finding were different")
+    return (bars + text).properties(height=46 * len(df), title="If one finding were different")
 
 
 def risk_group(r24):
@@ -149,9 +149,9 @@ def main():
                  pN_pos={"pN0": 0, "pN+": 1}.get(pn, -1), high_grade=int(grade == "High"), lvi=yes_no[lvi],
                  margin_positive=yes_no[margin], multifocal=yes_no[mf], ureter_involved=three[ureter],
                  cis=yes_no[cis], sessile_architecture=three[sessile])
-        st.altair_chart(meter_chart(r[24]), width="stretch")
-        st.altair_chart(curve_chart(r), width="stretch")
-        st.altair_chart(whatif_chart(what_if(grid, age, x)), width="stretch")
+        st.altair_chart(meter_chart(r[24]), width="stretch", theme=None)
+        st.altair_chart(curve_chart(r), width="stretch", theme=None)
+        st.altair_chart(whatif_chart(what_if(grid, age, x)), width="stretch", theme=None)
         st.caption("Each bar shows how this patient's 24-month risk would change if that one finding were the "
                    "other way, with everything else kept the same.")
         st.caption("Bladder-only recurrence is not counted. Death before recurrence is treated as a competing event. "
