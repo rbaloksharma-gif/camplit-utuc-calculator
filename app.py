@@ -80,7 +80,7 @@ def meter_chart(r24):
     avg = pd.DataFrame({"v": [DEV_AVG_24], "lab": [f"Cohort average {DEV_AVG_24}%"]})
     amark = alt.Chart(avg).mark_tick(color="#555555", thickness=2, size=50, strokeDash=[4, 3]).encode(x="v:Q")
     alab = alt.Chart(avg).mark_text(dy=32, fontSize=11, color="#555555").encode(x="v:Q", text="lab:N")
-    return (bands + names + amark + alab + marker + plab).properties(height=105, title="Where this patient falls")
+    return (bands + names + amark + alab + marker + plab).properties(height=170, title="Where this patient falls")
 
 
 def whatif_chart(df):
